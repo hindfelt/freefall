@@ -45,6 +45,8 @@ public struct CompanionNotice: Equatable, Sendable {
         switch code {
         case "timeout":
             short = "Took too long, so I stopped"
+        case "stopped" where lower.contains("confirmation was not received"):
+            short = "Stopped without confirmation"
         case "stuck":
             short = "Stuck on the same step, so I stopped"
         case "max_turns":

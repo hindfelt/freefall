@@ -126,3 +126,15 @@ private func step(_ id: String, _ line: String) -> Step {
     #expect(!task.finishedPreview)
     #expect(task.displayText(done) == done.text)
 }
+
+@MainActor
+@Test func confirmationWaitGivesTimeToReadAndRespectsAnExplicitChoice() throws {
+    let name = "ai.freefall.app.confirmation-test." + UUID().uuidString
+    let store = try #require(UserDefaults(suiteName: name))
+    defer { store.removePersistentDomain(forName: name) }
+    let app = AppState(store: store)
+    #expect(app.confirmRisky)
+    #expect(app.countdown == 10)
+    app.countdown = 3
+    #expect(AppState(store: store).countdown == 3)
+}

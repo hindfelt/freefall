@@ -121,6 +121,7 @@ def _reported_name(name: str) -> str:
 class WireGate(SafetyGate):
     def __init__(self, session, decider):
         self.s = session
+        self.unconfirmed_id: str | None = None
         cfg = session.cfg
         live = session.mode != "dry-run"
         super().__init__(
@@ -177,15 +178,20 @@ class WireGate(SafetyGate):
             else (verdict.reason if verdict.reason.startswith("the focused element") else "")
         )
         what = f"{cmd.raw} ({target})" if target else describe_command(cmd)
+        cmd_id = s.cmd_id
         approved = await s.request(
             key,
             "confirm.request",
             60,
             confirm_id=key,
-            cmd_id=s.cmd_id,
+            cmd_id=cmd_id,
             summary=what + (" (held: " + ", ".join(sorted(self.held)) + ")" if self.held else ""),
             countdown_s=60,
         )
+        if approved is not True:
+            # The reply is boolean. A cancellation and an expired countdown
+            # both mean no. Never include a command or private text in logs.
+            self.unconfirmed_id = cmd_id
         await s.label("Working")
         return approved is True
 
@@ -569,8 +575,12 @@ class SessionBrain(Brain):
                 # planner why and let it try another way on the next turn.
                 self._recoveries += 1
                 self.feedback.append(f"{cmd.raw} did not run ({error.split(':')[0]}): {hint}")
+            elif isinstance(self.gate, WireGate) and self.gate.unconfirmed_id == cmd_id:
+                self.killswitch.trigger("confirmation was not received. The pending step did not run.")
+            elif timing.extra.get("verdict") == "deny":
+                self.killswitch.trigger("the safety check blocked the pending step")
             else:
-                self.killswitch.trigger("command failed or denied")
+                self.killswitch.trigger("the app could not complete the pending step")
         elif cmd.verb == "note":
             await s.publish_tasks()
         elif cmd.verb in MUTATING:

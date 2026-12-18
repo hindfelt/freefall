@@ -516,3 +516,29 @@ def test_local_background_search_uses_single_gated_open(monkeypatch):
             assert "default browser is Google Chrome" in seen[0][1]
 
     asyncio.run(run())
+
+
+def test_unconfirmed_first_step_explains_stop_without_sending_input(monkeypatch, capsys):
+    as_brain_host(monkeypatch, "macos")
+    seen = []
+    planner(monkeypatch, [['open "Messages"', 'done "Deleted it."']], seen)
+
+    async def run():
+        async with client("background", platform="macos") as (ws, s):
+            s.cfg.provider = "openrouter:test/planner"
+            s.cfg.decider = "local"
+            await send(ws, "input.text.append", text="Remove the last message from Private Sender in Apple Messages")
+            # until() fails if any computer.commands event slips through.
+            question = await until(ws, "confirm.request")
+            await send(ws, "confirm.reply", confirm_id=question["confirm_id"], approved=False)
+            error = await until(ws, "error", code="stopped")
+            assert "confirmation was not received" in error["message"]
+            assert "Private Sender" not in error["message"]
+            finished = await until(ws, "task.updated", state="stopped")
+            assert finished["notes"] == [error["message"]]
+            assert not s.acted
+
+    asyncio.run(run())
+    assert len(seen) == 1
+    assert 'open "Messages"' in seen[0][0] and "Never delete a conversation" in seen[0][0]
+    assert "Private Sender" not in capsys.readouterr().err

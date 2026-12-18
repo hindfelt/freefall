@@ -2,6 +2,13 @@ import Testing
 @testable import FreefallCore
 
 @Suite struct CompanionNoticeTests {
+    @Test func missingApprovalIsNotReportedAsAModelFailure() {
+        let message = "Task stopped: confirmation was not received. The pending step did not run."
+        let notice = CompanionNotice.error(code: "stopped", message: message)
+        #expect(notice.short == "Stopped without confirmation")
+        #expect(notice.full == message)
+    }
+
     @Test func shortLinesFitTheOverlayAndNeverCutAWord() {
         let long = "Task failed: ProviderError: HTTP 429 from generativelanguage.googleapis.com: RESOURCE_EXHAUSTED"
         let fit = CompanionNotice.fit(long)

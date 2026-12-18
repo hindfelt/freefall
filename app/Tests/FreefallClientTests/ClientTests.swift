@@ -909,6 +909,8 @@ import Testing
         let m = BuddyModel()
         var answer: Bool?
         m.onConfirm = { _, ok in answer = ok }
+        var logs: [String] = []
+        m.onLog = { logs.append($0) }
         m.requestConfirm(id: "c1", summary: "Press Search", countdown: 3)
         let start = m.confirm!.start
         #expect(abs(m.confirm!.remaining(at: start + 1) - 2) < 0.01)
@@ -917,6 +919,7 @@ import Testing
         #expect(abs(c.remaining(at: start + 2.5) - 2) < 0.01)  // paused while hovered
         m.advance(pointer: .zero, now: start + 3.5)
         #expect(answer == false)  // time-out means no
+        #expect(logs == ["confirmation expired without approval"])
         #expect(m.confirm == nil)
     }
 

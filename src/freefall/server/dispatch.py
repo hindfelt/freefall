@@ -414,6 +414,7 @@ def client_to_session(at, frame):
 class SessionBrain(Brain):
     recording: Recording | None = None
     _recoveries = 0
+    simulated_action = False
     stops_on_refused_line = False  # _dispatch below stops or recovers on each line
 
     def __init__(self, *args, **kwargs):
@@ -573,6 +574,8 @@ class SessionBrain(Brain):
         elif cmd.verb == "note":
             await s.publish_tasks()
         elif cmd.verb in MUTATING:
+            if self.cfg.dry_run and timing.extra.get("verdict") in ("allow", "confirm"):
+                self.simulated_action = True
             self._recoveries = 0
             if self.recording is not None and timing.extra.get("verdict") in ("allow", "confirm"):
                 hit = None

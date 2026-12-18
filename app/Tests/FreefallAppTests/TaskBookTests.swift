@@ -96,3 +96,33 @@ private func step(_ id: String, _ line: String) -> Step {
     #expect(!tasks.contains { $0.id == "stale" })
     #expect(tasks.contains { $0.title == "B" && $0.state == "active" })
 }
+
+@Test func previewUsesExecutionReceiptsEvenForSavedHistory() {
+    var task = TaskRecord(id: "1", title: "Search the web", state: "done", started: Date(), mode: "dry-run",
+                          notes: ["Opened a new tab."])
+    var open = step("1", #"open "Google Chrome""#)
+    open.via = "dry-run"
+    let done = step("2", #"done "Opened a new tab.""#)
+    task.steps = [open, done]
+    #expect(task.finishedPreview)
+    #expect(task.displayNotes == ["Dry-run finished. The steps below were simulated."])
+    #expect(task.displayText(open).hasPrefix("Planned"))
+    #expect(!task.displayText(done).contains("Opened"))
+    #expect(!task.displayLine(done).contains("Opened"))
+    #expect(task.notes == ["Opened a new tab."])
+    task.state = "stopped"
+    task.notes = ["Action blocked"]
+    #expect(!task.finishedPreview)
+    #expect(task.displayNotes == ["Action blocked"])
+
+    task.state = "done"
+    task.steps = [done]
+    task.notes = ["Here is your answer."]
+    #expect(!task.finishedPreview)
+    #expect(task.displayNotes == task.notes)
+    open.via = "workspace"
+    task.mode = "background"
+    task.steps = [open, done]
+    #expect(!task.finishedPreview)
+    #expect(task.displayText(done) == done.text)
+}

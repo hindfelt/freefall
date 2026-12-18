@@ -446,3 +446,73 @@ def test_an_opened_apps_name_never_changes_the_shared_app_or_the_excluded_apps(m
     opened = [r for r in results if r.command.verb == "open"]
     assert len(opened) == 1 and opened[0].error is None
     assert opened[0].opened_app == ("Other" if mode == "drive" else None)
+
+
+def test_local_browser_hint_only_for_owning_unrestricted_mac(monkeypatch):
+    as_brain_host(monkeypatch, "macos")
+    monkeypatch.setattr("freefall.server.session.default_browser", lambda: "Google Chrome")
+
+    async def run():
+        async with client("background", platform="macos") as (_, s):
+
+            def hints():
+                return " ".join(s.brain(planning=True, model=FakeProvider("")).hints)
+
+            assert "default browser" not in hints()
+            s.cfg.provider = "unsloth:test"
+            assert "default browser is Google Chrome" in hints()
+            assert 'open "https://' in hints()
+            s.target_app = "Safari"
+            assert "default browser" not in hints()
+            s.target_app = None
+            s.owner = False
+            assert "default browser" not in hints()
+
+    asyncio.run(run())
+
+
+def test_simulated_open_cannot_claim_success_in_history_or_followups(monkeypatch):
+    as_brain_host(monkeypatch, "macos")
+    seen = []
+    planner(monkeypatch, [['open "https://example.com"', 'done "Opened a tab."']], seen)
+
+    async def run():
+        async with client("dry-run", platform="macos") as (ws, s):
+            s.cfg.provider = "openrouter:test/planner"
+            await send(ws, "memory.set", text="Use my browser.")
+            await send(ws, "input.text.append", text="Show the example website in a new tab")
+            for verb in ("open", "done"):
+                cmd = (await until(ws, "computer.commands"))["cmds"][0]
+                assert cmd["line"].startswith(verb) and cmd["mode"] == "dry-run"
+                await ack(ws, cmd)
+            finished = await until(ws, "task.updated", state="done")
+            assert "simulated" in finished["notes"][-1]
+            assert s.history[-1][1] == finished["notes"][-1]
+            assert "Opened a tab" not in s.history[-1][1]
+
+    asyncio.run(run())
+
+
+def test_local_background_search_uses_single_gated_open(monkeypatch):
+    as_brain_host(monkeypatch, "macos")
+    monkeypatch.setattr("freefall.server.session.default_browser", lambda: "Google Chrome")
+    monkeypatch.setenv("UNSLOTH_API_KEY", "test-key")
+    seen = []
+    link = 'open "https://example.com/search?q=weather%20in%20Stockholm"'
+    planner(monkeypatch, [[link, 'done "Requested the forecast."']], seen)
+
+    async def run():
+        async with client("background", platform="macos") as (ws, s):
+            s.cfg.provider = "unsloth:test"
+            await send(ws, "input.text.append", text="Open a new tab in Chrome and show the weather in Stockholm")
+            cmd = (await until(ws, "computer.commands"))["cmds"][0]
+            assert cmd["line"] == link and cmd["mode"] == "background"
+            await ack(ws, cmd)
+            done = (await until(ws, "computer.commands"))["cmds"][0]
+            assert done["line"].startswith("done")
+            await ack(ws, done)
+            finished = await until(ws, "task.updated", state="done")
+            assert finished["notes"][-1] == "Requested the forecast."
+            assert "default browser is Google Chrome" in seen[0][1]
+
+    asyncio.run(run())

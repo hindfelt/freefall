@@ -62,7 +62,7 @@ struct HistoryView: View {
 
     func row(_ t: TaskRecord) -> some View {
         HStack(spacing: 8) {
-            StepGlyph(status: t.state == "active" ? .active : t.landed ? .done : .failed)
+            TaskOutcome(task: t)
             VStack(alignment: .leading, spacing: 1) {
                 Text(t.title).font(T.body).lineLimit(1)
                 Text(t.started.formatted(date: .omitted, time: .shortened)).font(T.caption).foregroundStyle(P.ink3)
@@ -83,15 +83,15 @@ struct HistoryView: View {
                     Text(t.title).font(T.title).foregroundStyle(P.ink)
                     Text(meta(t, waited: waited)).font(T.caption).foregroundStyle(P.ink2)
                 }
-                if !t.notes.isEmpty {
-                    Text(t.notes.joined(separator: " ")).font(T.body).foregroundStyle(P.ink2)
+                if !t.displayNotes.isEmpty {
+                    Text(t.displayNotes.joined(separator: " ")).font(T.body).foregroundStyle(P.ink2)
                         .padding(12).frame(maxWidth: .infinity, alignment: .leading)
                         .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(P.surfaceSunken))
                 }
                 legend
                 VStack(spacing: 0) {
                     ForEach(Array(t.steps.enumerated()), id: \.1.id) { i, s in
-                        actionRow(i + 1, s, scale: scale)
+                        actionRow(i + 1, s, task: t, scale: scale)
                         if i < t.steps.count - 1 { Divider().overlay(P.hairline) }
                     }
                 }
@@ -141,17 +141,21 @@ struct HistoryView: View {
         .accessibilityHidden(true)
     }
 
-    func actionRow(_ n: Int, _ s: Step, scale: Double) -> some View {
+    func actionRow(_ n: Int, _ s: Step, task: TaskRecord, scale: Double) -> some View {
         let values = [s.see, s.send, s.think, s.act, s.app, s.check].map { $0 ?? 0 }
         let width: Double = 230
         return HStack(spacing: 10) {
             Text("\(n)").font(T.mono).foregroundStyle(P.ink3).frame(width: 16, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
-                Text(s.line).font(T.mono).foregroundStyle(P.ink).lineLimit(1)
-                Text(s.text).font(T.caption).foregroundStyle(P.ink3).lineLimit(1)
+                Text(task.displayLine(s)).font(T.mono).foregroundStyle(P.ink).lineLimit(1)
+                Text(s.via == "dry-run" ? "Simulated" : task.displayText(s)).font(T.caption).foregroundStyle(P.ink3).lineLimit(1)
             }
             .frame(width: 170, alignment: .leading)
-            Image(systemName: s.ok ? "checkmark" : "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(s.ok ? P.canopy : P.cutaway)
+            if task.isPreview(s) {
+                Image(systemName: "eye").font(T.caption).foregroundStyle(P.ink2)
+            } else {
+                Image(systemName: s.ok ? "checkmark" : "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(s.ok ? P.canopy : P.cutaway)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 1) {
                     ForEach(0..<6) { i in
@@ -181,7 +185,7 @@ struct HistoryView: View {
         }
         .padding(.vertical, 9)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Action \(n), \(s.text), \(String(format: "%.1f", s.totalMs / 1000)) seconds: think \(Int(s.think ?? 0)) milliseconds, act \(Int(s.act ?? 0))")
+        .accessibilityLabel("Action \(n), \(task.displayText(s)), \(String(format: "%.1f", s.totalMs / 1000)) seconds: think \(Int(s.think ?? 0)) milliseconds, act \(Int(s.act ?? 0))")
     }
 }
 

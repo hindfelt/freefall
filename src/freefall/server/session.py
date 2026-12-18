@@ -172,6 +172,27 @@ def log(line: str) -> None:
     print(line, file=sys.stderr, flush=True)
 
 
+def default_browser() -> str | None:
+    """Identify a known HTTPS handler without opening a page or including arbitrary app names in the prompt."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        from AppKit import NSBundle, NSURL, NSWorkspace
+
+        app = NSWorkspace.sharedWorkspace().URLForApplicationToOpenURL_(NSURL.URLWithString_("https://example.com"))
+        bundle = NSBundle.bundleWithURL_(app) if app else None
+        if not bundle:
+            return None
+        return {
+            "com.google.Chrome": "Google Chrome",
+            "com.apple.Safari": "Safari",
+            "org.mozilla.firefox": "Firefox",
+            "com.microsoft.edgemac": "Microsoft Edge",
+        }.get(bundle.bundleIdentifier())
+    except Exception:
+        return None
+
+
 def slow_local_hint(cfg, platform) -> str:
     """What helps when a model on this computer timed out (public #1225): it is
     usually slow on a large screenshot. "" for a hosted model."""
@@ -1032,6 +1053,24 @@ class Session:
         )
         if planning and not self.local and self.mode == "background" and resolve_platform(self.platform) == "macos":
             b.hints.append(BACKGROUND_HINT)
+        # Only the owning Mac's local planner can use the brain machine's
+        # default handler. A private window has its own, bound destination.
+        if (
+            planning
+            and self.owner
+            and not guide
+            and not self.target_app
+            and self.capture_mode == "screen"
+            and resolve_platform(self.platform) == "macos"
+            and split_spec(provider or cfg.provider)[0] == "unsloth"
+            and (browser := default_browser())
+        ):
+            b.hints.append(
+                f"The default browser is {browser}. For a requested web search or page in a new tab in that browser, "
+                'prefer one open "https://..." with the destination or an encoded search URL. '
+                "Do not also open the app, press cmd+t or type. Only include public search terms the user requested. "
+                "A successful open requests navigation. Do not claim you saw the result unless it is visible."
+            )
         if planning and self.draw_notes:
             b.hints.extend(self.draw_notes)
             self.draw_notes = []
@@ -1247,6 +1286,10 @@ class Session:
                             result = await b.run(routine.request)
                 finally:
                     self.planning = None
+            if result.status == "done" and getattr(b, "simulated_action", False):
+                # The model can report a planned action in the past tense.
+                # Neither history nor the next task should treat it as real.
+                result.summary = "Dry-run finished. The planned actions were simulated."
             if b.cfg.guide:
                 shown = "; ".join(b.confirmed)
                 self.guide_history.append((t.title[:300], shown[:600] or "(nothing)"))

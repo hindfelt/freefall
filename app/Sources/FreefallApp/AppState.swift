@@ -35,6 +35,27 @@ struct TaskRecord: Identifiable, Codable, Equatable {
     var steps: [Step] = []
     var duration: Double { (ended ?? Date()).timeIntervalSince(started) }
     var landed: Bool { state == "done" }
+
+    // Use the executor's receipt, including for old history. A read-only
+    // answer in Dry-run can still be real, and the mode can change mid-task.
+    var hasPreview: Bool { steps.contains { $0.via == "dry-run" } }
+    var finishedPreview: Bool { landed && hasPreview }
+    var displayNotes: [String] {
+        finishedPreview ? ["Dry-run finished. The steps below were simulated."] : notes
+    }
+    func isPreview(_ step: Step) -> Bool {
+        if step.via == "dry-run" { return true }
+        if case .done = CommandParser.parse(step.line)?.command { return hasPreview }
+        return false
+    }
+    func displayLine(_ step: Step) -> String {
+        isPreview(step) && step.via != "dry-run" ? "End of preview" : step.line
+    }
+    func displayText(_ step: Step) -> String {
+        if step.via == "dry-run" { return "Planned · " + step.line }
+        if isPreview(step) { return "Dry-run finished" }
+        return step.text
+    }
 }
 
 /// A request waiting for the brain. A string literal is a typed request.

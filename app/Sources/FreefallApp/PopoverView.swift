@@ -307,7 +307,7 @@ struct PopoverView: View {
                         Rectangle().fill(P.hairlineStrong).frame(width: 1).padding(.leading, 7.5).padding(.vertical, 8)
                         VStack(alignment: .leading, spacing: 0) {
                             ForEach(t.steps) { s in
-                                stepRow(s, time: ctx.date.timeIntervalSinceReferenceDate)
+                                stepRow(s, task: t, time: ctx.date.timeIntervalSinceReferenceDate)
                                     .transition(.move(edge: .top).combined(with: .opacity))
                             }
                         }
@@ -320,10 +320,14 @@ struct PopoverView: View {
         }
     }
 
-    func stepRow(_ s: Step, time: Double) -> some View {
+    func stepRow(_ s: Step, task: TaskRecord, time: Double) -> some View {
         HStack(spacing: 8) {
-            StepGlyph(status: s.status, time: time).background(Circle().fill(P.surfaceSunken))
-            Text(s.text).font(s.status == .active || s.status == .waiting ? T.headline : T.body)
+            if task.isPreview(s) {
+                Image(systemName: "eye").font(T.caption).foregroundStyle(P.ink2).frame(width: 16)
+            } else {
+                StepGlyph(status: s.status, time: time).background(Circle().fill(P.surfaceSunken))
+            }
+            Text(task.displayText(s)).font(s.status == .active || s.status == .waiting ? T.headline : T.body)
                 .foregroundStyle(s.status == .todo ? P.ink3 : P.ink).lineLimit(1)
             Spacer()
             if s.status == .waiting {
@@ -334,7 +338,7 @@ struct PopoverView: View {
         }
         .frame(height: 24)
         .accessibilityElement(children: .combine)
-        .accessibilityValue("\(s.status.rawValue), \(String(format: "%.1f", s.totalMs / 1000)) seconds")
+        .accessibilityValue("\(task.isPreview(s) ? "Simulated" : s.status.rawValue), \(String(format: "%.1f", s.totalMs / 1000)) seconds")
     }
 
     var recent: some View {
@@ -345,7 +349,7 @@ struct PopoverView: View {
             }
             ForEach(state.recent) { t in
                 HStack(spacing: 8) {
-                    StepGlyph(status: t.landed ? .done : .failed)
+                    TaskOutcome(task: t)
                     Text(t.title).font(T.body).foregroundStyle(P.ink).lineLimit(1).truncationMode(.middle)
                     Spacer()
                     Text(formatDuration(t.duration)).font(T.mono.monospacedDigit()).foregroundStyle(P.ink3)

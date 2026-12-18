@@ -372,8 +372,8 @@ def build_context(
     elif dry_run:
         lines.append(
             "Mode: dry-run. Commands are recorded, not executed, so the screenshot keeps showing the "
-            "original screen. Assume every confirmed command worked. Do NOT repeat confirmed commands: "
-            'continue with the next steps of the task, and write done "summary" once all steps are emitted.'
+            "original screen. Treat confirmed commands as planned steps only. Do NOT repeat confirmed commands: "
+            'continue with the next steps, then write done "summary" describing the plan. Never claim it ran.'
         )
     lines.append(f"Turn {turn} of {max_turns}. Reply with command lines only.")
     return "\n".join(lines)

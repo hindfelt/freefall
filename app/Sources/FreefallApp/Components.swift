@@ -84,6 +84,17 @@ extension InputMode {
 }
 
 /// 16 pt status glyph for a step or task.
+struct TaskOutcome: View {
+    let task: TaskRecord
+    var body: some View {
+        if task.finishedPreview {
+            Text("Dry-run").font(T.caption).foregroundStyle(P.ink2)
+        } else {
+            StepGlyph(status: task.state == "active" ? .active : task.landed ? .done : .failed)
+        }
+    }
+}
+
 struct StepGlyph: View {
     let status: Step.Status
     var time: Double = 0

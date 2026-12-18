@@ -139,3 +139,14 @@ def test_wire_opens_without_planner_and_refuses_unknown_scheme():
             await asyncio.wait_for(session.job, 2)
 
     asyncio.run(asyncio.wait_for(run(), 6))
+
+
+def test_web_retry_keys_preserve_distinct_destinations():
+    from freefall.open_links import web_address_key
+
+    assert web_address_key("https://Example.org") == web_address_key("https://example.org/")
+    assert web_address_key("https://example.org/A") != web_address_key("https://example.org/a")
+    assert web_address_key("https://example.org/?q=a") != web_address_key("https://example.org/?q=b")
+    assert web_address_key("https://example.org/#one") != web_address_key("https://example.org/#two")
+    for value in ("Safari", "file:///tmp", "mailto:a@example.com", "https://["):
+        assert web_address_key(value) is None

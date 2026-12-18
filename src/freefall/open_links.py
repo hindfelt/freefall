@@ -59,3 +59,12 @@ def link_error(name: str) -> str | None:
     except ValueError:
         return INVALID
     return None
+
+
+def web_address_key(name: str) -> str | None:
+    """Compare HTTP(S) opens without losing case-sensitive paths, queries or fragments."""
+    name = name.strip()
+    if not name.lower().startswith(("https://", "http://")) or link_error(name):
+        return None
+    url = urlsplit(name)
+    return url._replace(netloc=url.netloc.lower(), path=url.path or "/").geturl()

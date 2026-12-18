@@ -42,7 +42,7 @@ from ..commands import (
 )
 from ..decide import base as dq
 from ..decide.base import Decider
-from ..open_links import SCHEME
+from ..open_links import SCHEME, web_address_key
 from ..providers.base import Message, Provider, ProviderError, blip_delay, next_step, unreadable_reply
 from ..redact import error_text
 from ..safety.gate import (
@@ -507,6 +507,8 @@ class Brain:
         self._turn_strokes = 0
         self._stroke_points = 0
         self._stroke_capped = False
+        self._web_opens: set[str] | None = None  # planner runs only, never raw command batches
+        self._web_text_sent = False
         self._opened: str | None = None  # name of the last `open "..."` that ran
         self.said: list[str] = []  # say lines, in order (guide answers, follow-up context)
         # Verbs this turn ran (refused and denied lines included): a turn of
@@ -645,6 +647,32 @@ class Brain:
         self.print(f"target -> {answers[0].choice}{where}")
 
     # ---------------------------------------------------------------- dispatch
+    def _web_text_pending(self) -> bool:
+        # Even a high step_done score cannot prove a second, explicit text
+        # entry step when the app has only acknowledged navigation.
+        return bool(
+            self._web_opens
+            and not self._web_text_sent
+            and re.search(r"\b(?:and|then)\s+(?:then\s+)?(?:type|write|paste|enter)\s+", self.task, re.I)
+        )
+
+    def _web_refusal(self, cmd: Command) -> str | None:
+        if not self._web_opens:
+            return None
+        if cmd.verb == "open" and web_address_key(cmd.args["text"]) in self._web_opens:
+            if self.cfg.dry_run:
+                return "This URL is already in the plan. Continue with the remaining steps."
+            return (
+                "The browser already accepted this URL. Do not reopen it or create another tab. "
+                "Use the existing page. If it is hidden and you need to interact with it, ask the user to show it."
+            )
+        if cmd.verb == "done" and self._web_text_pending():
+            return (
+                "No text entry was sent to the page. Verify the intended editing target before typing. "
+                "If you cannot see it, ask the user to show it with say and stop."
+            )
+        return None
+
     def refuses(self, cmd: Command) -> bool:
         """Guide mode never acts: True for every line it does not allow.
         Background mode: True for global shortcuts and the rest of their turn,
@@ -668,6 +696,8 @@ class Brain:
             return True
         if not self.cfg.guide and not self._releasing and (self._refused_turn or self._type_too_long(cmd)):
             return True  # a type line too long for this backend, and the rest of its turn
+        if not self.cfg.guide and self._web_refusal(cmd):
+            return True
         return self.cfg.guide and cmd.verb not in GUIDE_VERBS
 
     def _lets_go(self, cmd: Command) -> bool:
@@ -703,6 +733,11 @@ class Brain:
                 self.confirmed.append(f"{cmd.as_written} (skipped: an earlier line was refused)")
             else:
                 self._refused_turn = True
+                if why := self._web_refusal(cmd):
+                    self.confirmed.append(f"{cmd.verb} (skipped: {why})")
+                    self.feedback.append(why + " The rest of the turn was skipped.")
+                    self._finish_timing(timing)
+                    return
                 if (why := self._type_too_long(cmd)) is not None:
                     n = len(cmd.args.get("text", ""))
                     self.confirmed.append(f"type ({n} characters) (refused: too long for one type line)")
@@ -1501,7 +1536,22 @@ class Brain:
         self._report(cmd, res.events, verdict, timing)
         if cmd.verb == "note" and res.error is None:
             self.tasks.note_for(note_task_id, cmd.args["text"])
+        if res.error is None and self._web_opens:
+            if cmd.verb in ("type", "el_type") and cmd.args["text"]:
+                self._web_text_sent = True
+            if cmd.verb == "press" and set(cmd.args["keys"]) in ({"cmd", "v"}, {"control", "v"}):
+                self._web_text_sent = True
         if cmd.verb == "open" and res.error is None:
+            # Only a successful browser handoff counts. A changed screenshot
+            # (including the new tab itself) is no reason to repeat it.
+            if self._web_opens is not None and (url := web_address_key(cmd.args["text"])):
+                self._web_opens.add(url)
+                self.feedback.append(
+                    "Navigation is already in the plan. Continue with the remaining steps."
+                    if self.cfg.dry_run
+                    else "The browser accepted the URL. Do not open it again. The page may be behind another window. "
+                    "Navigation alone does not complete any editing requested on that page."
+                )
             # A URL names a resource, not the browser or mail app that handles it.
             if SCHEME.match(cmd.args["text"].strip()):
                 self._opened = None
@@ -2349,6 +2399,8 @@ class Brain:
 
     async def _run(self, task: str) -> RunResult:
         self.task = task
+        self._web_opens = set() if self.cfg.app_client else None
+        self._web_text_sent = False
         start = self.clock.now()
         if self.tasks.active() is None:
             if self.note_task_id is None:
@@ -2394,6 +2446,7 @@ class Brain:
             early = None
             if (
                 self._turn_mutated
+                and not self._web_text_pending()
                 and not self._refused_turn  # let the planner act on the refusal before judging completion
                 and not self._stroke_capped  # a drawing cut at the stroke limit is not finished
                 and self.cfg.early_done_threshold is not None
@@ -2565,6 +2618,13 @@ class Brain:
             await self._settle()
             if self._after_repeat(changes0, result):
                 break
+        if result.status in ("max_turns", "stuck") and self._web_opens and self._web_text_pending():
+            result.status = "unverified"
+            result.error = (
+                "The dry run did not include a text entry step."
+                if self.cfg.dry_run
+                else "The browser accepted the address, but Freefall sent no text to the page."
+            )
         result.turns = turn
         # Clocks still waiting for a screen change are not worth waiting for.
         for w in self._watchers:

@@ -138,3 +138,21 @@ private func step(_ id: String, _ line: String) -> Step {
     app.countdown = 3
     #expect(AppState(store: store).countdown == 3)
 }
+
+@MainActor
+@Test func aNewActiveTaskClearsOnlyAnEarlierProblem() {
+    let state = onboardingState()
+    let task = TaskUpdated(taskID: "2", state: "active", title: "Open a website")
+    state.showProblem("Previous task stopped")
+    state.clearPreviousProblem(on: TaskUpdated(taskID: "1", state: "stopped", title: "Other task"))
+    #expect(state.answerIsProblem)
+    state.clearPreviousProblem(on: task)
+    #expect(state.answer == nil && !state.answerIsProblem)
+    state.showAnswer("An answer")
+    state.clearPreviousProblem(on: task)
+    #expect(state.answer == "An answer")
+    TaskBook.update(task, session: state.brainSession, mode: "background", in: &state.tasks)
+    state.showProblem("Problem in this task")
+    state.clearPreviousProblem(on: task)
+    #expect(state.answer == "Problem in this task")
+}

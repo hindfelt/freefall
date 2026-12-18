@@ -542,3 +542,63 @@ def test_unconfirmed_first_step_explains_stop_without_sending_input(monkeypatch,
     assert len(seen) == 1
     assert 'open "Messages"' in seen[0][0] and "Never delete a conversation" in seen[0][0]
     assert "Private Sender" not in capsys.readouterr().err
+
+
+def test_background_page_retries_do_not_open_more_tabs_or_fake_an_edit(monkeypatch):
+    as_brain_host(monkeypatch, "macos")
+    seen = []
+    url = 'open "https://example.com"'
+    planner(monkeypatch, [[url, url], ['open "https://EXAMPLE.com/"'], ['done "Written"']], seen)
+
+    async def run():
+        async with client("background", platform="macos") as (ws, s):
+            s.cfg.provider = "openrouter:test/planner"
+            s.cfg.app_response_timeout_s = 0.01
+            await send(ws, "input.text.append", text="Open the canvas and write hello world")
+            cmd = (await until(ws, "computer.commands"))["cmds"][0]
+            assert cmd["line"] == url
+            await ack(ws, cmd)
+            # Even the changed screen of a newly loaded tab must not reset the URL guard.
+            from test_server import frame
+
+            await ws.send(frame(18, color="blue"))
+            error = await until(ws, "error", code="unverified")
+            assert "sent no text" in error["message"]
+            await until(ws, "task.updated", state="stopped")
+            assert [v for _, v, _ in s.acted] == ["open"]
+
+    asyncio.run(run())
+    assert "already accepted this URL" in seen[1][1]
+
+
+def test_retry_after_refusal_can_open_then_type_and_a_new_task_can_reopen(monkeypatch):
+    as_brain_host(monkeypatch, "macos")
+    seen = []
+    url = 'open "https://example.com/edit"'
+    planner(
+        monkeypatch, [[url], [url, 'done "Written"'], ['type "hello"', 'done "Written"'], [url, 'done "Opened"']], seen
+    )
+
+    async def run():
+        async with client("background", platform="macos") as (ws, s):
+            s.cfg.provider = "openrouter:test/planner"
+            s.cfg.app_response_timeout_s = 0.01
+            await send(ws, "input.text.append", text="Open the editor and type hello")
+            first = (await until(ws, "computer.commands"))["cmds"][0]
+            assert first["line"] == url
+            await refuse(ws, first, "open_not_found")
+            for line in (url, 'type "hello"', 'done "Written"'):
+                cmd = (await until(ws, "computer.commands"))["cmds"][0]
+                assert cmd["line"] == line
+                await ack(ws, cmd)
+            await until(ws, "task.updated", state="done")
+            await until(ws, "computer.label.updated", label="Listening")
+            await send(ws, "input.text.append", text="Show the editor in another tab")
+            for line in (url, 'done "Opened"'):
+                cmd = (await until(ws, "computer.commands"))["cmds"][0]
+                assert cmd["line"] == line
+                await ack(ws, cmd)
+            await until(ws, "task.updated", state="done")
+
+    asyncio.run(run())
+    assert "No text entry was sent" in seen[2][1]

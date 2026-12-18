@@ -1513,7 +1513,19 @@ final class AppState: ObservableObject {
 
     // MARK: - Task bookkeeping
 
+    /// A problem from the previous request must not look like the outcome
+    /// of the next one. Keep real answers and errors from the current run.
+    func clearPreviousProblem(on t: TaskUpdated) {
+        guard answerIsProblem, t.state == "active" else { return }
+        let run = TaskBook.run(session: brainSession, task: t.task_id)
+        guard !tasks.contains(where: { $0.run == run && $0.state == "active" }) else { return }
+        answer = nil
+        answerNote = nil
+        answerIsProblem = false
+    }
+
     func taskUpdated(_ t: TaskUpdated) {
+        clearPreviousProblem(on: t)
         TaskBook.update(t, session: brainSession, mode: effectiveMode.rawValue, in: &tasks)
         // Task ids restart with each brain session; this set is cleared on connect.
         if MemoryPolicy.remembers(t, memoryOn: companion.memoryEnabled, firstRun: forcedMode != nil),

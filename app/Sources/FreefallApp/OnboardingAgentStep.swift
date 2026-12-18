@@ -15,6 +15,7 @@ extension OnboardingView {
     static let manualProviders: [(value: String, title: String)] = [
         ("OpenAI", "OpenAI"), ("Anthropic", "Anthropic"), ("Gemini", "Gemini"),
         ("OpenRouter", "OpenRouter"), ("DeepSeek", "DeepSeek"), ("Local", "Ollama"),
+        ("Unsloth", "Unsloth"),
     ]
 
     var chosen: BrainLaunch.Provider { BrainLaunch.provider(named: state.provider) }
@@ -338,9 +339,20 @@ extension OnboardingView {
 
     /// The key check's network: an ephemeral session (no cookies, no cache).
     static func send(_ request: URLRequest) async -> Int? {
-        let session = URLSession(configuration: .ephemeral)
+        let config = URLSessionConfiguration.ephemeral
+        let local = request.url?.host.map { Disclosure.isLoopback(host: $0) } ?? false
+        if local { config.connectionProxyDictionary = [:] }
+        let session = URLSession(configuration: config, delegate: local ? KeyCheckRedirectPolicy() : nil, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
         guard let (_, response) = try? await session.data(for: request) else { return nil }
         return (response as? HTTPURLResponse)?.statusCode
+    }
+}
+
+/// A local key check must stop at the configured server.
+private final class KeyCheckRedirectPolicy: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
     }
 }

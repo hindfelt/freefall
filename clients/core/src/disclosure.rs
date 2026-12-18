@@ -69,6 +69,7 @@ fn self_hosted(vendor: &str) -> Option<&'static str> {
     Some(match vendor {
         "ollama" => "Ollama",
         "lmstudio" => "LM Studio",
+        "unsloth" => "Unsloth Studio",
         "vllm" => "vLLM",
         "nemotron" => "Nemotron",
         "openai-compatible" => "OpenAI-compatible",

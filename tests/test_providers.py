@@ -481,3 +481,30 @@ def test_anthropic_reports_invalid_text_delta_as_a_provider_error(mock, monkeypa
     with pytest.raises(ProviderError, match="invalid content block delta"):
         collect(provider, images=())
     assert provider.timing.done_at is None
+
+
+def test_unsloth_studio_streams_images_with_its_own_key(mock, monkeypatch):
+    monkeypatch.delenv("FREEFALL_UNSLOTH_BASE_URL", raising=False)
+    monkeypatch.setenv("OPENAI_COMPATIBLE_API_KEY", "fixture-other")
+    monkeypatch.delenv("UNSLOTH_API_KEY", raising=False)
+    assert "authorization" not in get_provider("unsloth:fixture").headers()
+    monkeypatch.setenv("UNSLOTH_API_KEY", "fixture-studio")
+    seen = mock(lambda _: sse([{"choices": [{"delta": {"content": "click 97 25"}}]}]))
+    provider = get_provider("unsloth:unsloth/Qwen4-35B-A3B-GGUF")
+    assert collect(provider) == ["click 97 25"]
+    assert str(seen[0].url) == "http://127.0.0.1:8888/v1/chat/completions"
+    assert seen[0].headers["authorization"] == "Bearer fixture-studio"
+    body = json.loads(seen[0].content)
+    assert body["model"] == "unsloth/Qwen4-35B-A3B-GGUF"
+    assert body["messages"][-1]["content"][0]["image_url"]["url"] == FRAME.data_url()
+    assert body["reasoning_effort"] == "none"
+    custom = get_provider("unsloth:fixture", Config(reasoning_effort="low"))
+    assert custom.payload(MSGS, (), 50)["reasoning_effort"] == "low"
+
+
+@pytest.mark.parametrize("base", ["https://example.org/v1", "http://example.org/v1"])
+def test_unsloth_studio_refuses_remote_urls(monkeypatch, base):
+    monkeypatch.setenv("FREEFALL_UNSLOTH_BASE_URL", base)
+    monkeypatch.setenv("FREEFALL_ALLOW_CLEARTEXT_BASE_URL", "1")
+    with pytest.raises(ValueError, match="loopback"):
+        get_provider("unsloth:m")

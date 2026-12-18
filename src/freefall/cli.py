@@ -346,7 +346,7 @@ async def _local_servers(cfg: Config, transport=None) -> list[tuple[str, str]]:
         httpx.AsyncClient(timeout=0.5, trust_env=False, transport=transport) as local_c,
         httpx.AsyncClient(timeout=0.5, transport=transport) as remote_c,
     ):
-        for vendor in ("ollama", "lmstudio", "vllm"):
+        for vendor in LOCAL_SERVERS:
             try:
                 url = cfg.base_url(vendor)
             except ValueError as exc:
@@ -358,7 +358,11 @@ async def _local_servers(cfg: Config, transport=None) -> list[tuple[str, str]]:
             key = cfg.api_key(vendor)
             headers = {"authorization": f"Bearer {key}"} if key else None
             try:
-                r = await c.get(f"{url}/models", headers=headers)
+                # Studio's full catalog includes unloaded models and can spend seconds scanning disk.
+                endpoint = f"{url}/models"
+                if vendor == "unsloth":
+                    endpoint = url.removesuffix("/v1") + "/api/inference/loaded-models"
+                r = await c.get(endpoint, headers=headers)
                 out.append((vendor, _local_server_status(r, url)))
             except Exception:
                 out.append((vendor, f"not running ({url})"))
@@ -368,6 +372,7 @@ async def _local_servers(cfg: Config, transport=None) -> list[tuple[str, str]]:
 LOCAL_SERVERS = {
     "ollama": ("Ollama", "ollama serve"),
     "lmstudio": ("LM Studio", "start the server in LM Studio"),
+    "unsloth": ("Unsloth Studio", "load a vision model in Unsloth Studio and set UNSLOTH_API_KEY"),
     "vllm": ("vLLM", "vllm serve <model>"),
 }
 
@@ -384,6 +389,7 @@ KEY_ENV_FOR = {
     "openrouter": "OPENROUTER_API_KEY",
     "deepseek": "DEEPSEEK_API_KEY",
     "vercel": "AI_GATEWAY_API_KEY",
+    "unsloth": "UNSLOTH_API_KEY",
 }
 
 # Freefall.app: provider names in Settings -> brain vendor. Keys live in the
@@ -399,6 +405,7 @@ APP_PROVIDERS = {
     "vercel": "vercel",
     "vercel ai gateway": "vercel",
     "local": "ollama",
+    "unsloth": "unsloth",
     "demo": "fake",
 }
 # Set by Freefall.app on the brain it starts: the key env var names it supplied

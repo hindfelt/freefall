@@ -61,6 +61,7 @@ public enum Disclosure {
     ]
     /// Servers the user runs: named only when their address is not loopback.
     private static let selfHosted: [String: String] = [
+        "unsloth": "Unsloth Studio",
         "ollama": "Ollama", "lmstudio": "LM Studio", "vllm": "vLLM", "nemotron": "Nemotron", "openai-compatible": "model",
     ]
 

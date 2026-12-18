@@ -56,6 +56,8 @@ public enum KeyCheck {
             return Route(vendor: "gemini", base: "https://generativelanguage.googleapis.com/v1beta", path: "/models",
                          headers: { ["x-goog-api-key": $0] })
         case "OpenRouter": return Route(vendor: "openrouter", base: "https://openrouter.ai/api/v1", path: "/key", headers: bearer)
+        case "Unsloth": return Route(vendor: "unsloth", base: "http://127.0.0.1:8888/v1",
+                                     path: "/api/inference/loaded-models", headers: bearer)
         case "DeepSeek": return Route(vendor: "deepseek", base: "https://api.deepseek.com", path: "/models", headers: bearer)
         default: return nil
         }
@@ -99,7 +101,14 @@ public enum KeyCheck {
             .trimmingCharacters(in: CharacterSet(charactersIn: "/")) ?? ""
         let isCustom = !custom.isEmpty && custom != r.base
         if isCustom && !brainAllows(baseURL: custom, allowCleartext: allowCleartext) { return .saveUnchecked }
-        guard let url = URL(string: (isCustom ? custom : r.base) + r.path) else { return .saveUnchecked }
+        // Studio's /v1/models scans the disk catalog and can outlast the key check.
+        var base = isCustom ? custom : r.base
+        if r.vendor == "unsloth", base.hasSuffix("/v1") { base.removeLast(3) }
+        guard let url = URL(string: base + r.path) else { return .saveUnchecked }
+        if r.vendor == "unsloth" {
+            guard let host = url.host?.lowercased(), ["127.0.0.1", "[::1]", "::1"].contains(host)
+            else { return .saveUnchecked }
+        }
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
         req.httpMethod = "GET"
         for (h, v) in r.headers(k) { req.setValue(v, forHTTPHeaderField: h) }

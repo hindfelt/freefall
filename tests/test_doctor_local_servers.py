@@ -16,6 +16,8 @@ def test_local_servers_requires_200_openai_json_and_skips_loopback_proxy(monkeyp
             return httpx.Response(200, json={"object": "list", "data": [{"id": "llama3"}]})
         if port == 1234:
             return httpx.Response(403, text="proxy denied")
+        if port == 8888:
+            return httpx.Response(401)
         if port == 8000:
             return httpx.Response(200, text="<html>not an openai server</html>")
         raise AssertionError(f"unexpected port {port}")
@@ -24,6 +26,7 @@ def test_local_servers_requires_200_openai_json_and_skips_loopback_proxy(monkeyp
     status = dict(asyncio.run(_local_servers(cfg, transport=httpx.MockTransport(handler))))
     assert status["ollama"] == f"reachable at {cfg.base_url('ollama')} (1 models)"
     assert status["lmstudio"] == f"HTTP 403 ({cfg.base_url('lmstudio')})"
+    assert status["unsloth"] == f"HTTP 401 ({cfg.base_url('unsloth')})"
     assert status["vllm"] == f"unexpected response ({cfg.base_url('vllm')})"
 
 
@@ -74,3 +77,18 @@ def test_local_servers_sends_bearer_auth_when_ollama_api_key_is_set(monkeypatch)
     assert seen_headers[11434] == f"Bearer {token}"
     assert seen_headers[1234] is None and seen_headers[8000] is None
     assert status_with_key["ollama"] == f"reachable at {cfg.base_url('ollama')} (1 models)"
+
+
+def test_studio_probe_uses_the_loaded_models_list_and_its_own_key(monkeypatch):
+    monkeypatch.setenv("FREEFALL_UNSLOTH_BASE_URL", "http://127.0.0.1:9090/v1/")
+    monkeypatch.setenv("UNSLOTH_API_KEY", "fixture-studio")
+    seen = []
+
+    def handler(request):
+        if request.headers.get("authorization") == "Bearer fixture-studio":
+            seen.append(str(request.url))
+        return httpx.Response(200, json={"data": []})
+
+    status = dict(asyncio.run(_local_servers(Config(), transport=httpx.MockTransport(handler))))
+    assert seen == ["http://127.0.0.1:9090/api/inference/loaded-models"]
+    assert "(0 models)" in status["unsloth"]

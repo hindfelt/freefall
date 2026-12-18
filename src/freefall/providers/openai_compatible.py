@@ -141,5 +141,6 @@ def create(model: str, config, vendor: str = "openai-compatible") -> OpenAICompa
         base_url,
         vendor=vendor,
         think_off=think_off,
-        reasoning_effort=config.reasoning_effort,
+        # Studio accepts OpenAI's "none" for fast screen actions. Keep explicit overrides.
+        reasoning_effort=config.reasoning_effort or ("none" if vendor == "unsloth" else ""),
     )

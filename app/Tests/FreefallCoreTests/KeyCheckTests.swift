@@ -11,7 +11,12 @@ import Testing
         for p in BrainLaunch.providers where p.keyAccount != nil {
             let r = try #require(KeyCheck.request(provider: p.name, key: " sk-test \n"), "\(p.name) has no check")
             #expect(r.httpMethod == "GET")
-            #expect(r.url?.scheme == "https")
+            if p.name == "Unsloth" {
+                #expect(r.url?.absoluteString == "http://127.0.0.1:8888/api/inference/loaded-models")
+                #expect(KeyCheck.plan(provider: p.name, key: "test", baseURL: "https://example.org/v1") == .saveUnchecked)
+            } else {
+                #expect(r.url?.scheme == "https")
+            }
             #expect(r.httpBody == nil)  // no prompt, no screenshot
             #expect(!(r.url?.absoluteString.contains("sk-test") ?? true), "\(p.name): key in the URL")
             let headers = r.allHTTPHeaderFields ?? [:]
